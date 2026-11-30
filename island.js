@@ -1084,7 +1084,7 @@
     f.fillStyle = "#FFFFFF"; f.fillRect(0, 0, 300, 200);
     f.font = "150px sans-serif"; f.textAlign = "center"; f.textBaseline = "middle"; f.fillText(emoji, 150, 108);
   };
-  const FLAG_DRAW = { kz: drawKZ, kg: drawKG, uz: drawUZ, tj: drawEmoji("🇹🇯"), am: drawEmoji("🇦🇲"), az: drawEmoji("🇦🇿"), ru: drawEmoji("🇷🇺") };
+  const FLAG_DRAW = { kz: drawKZ, kg: drawKG, bishkek: drawKG, uz: drawUZ, tj: drawEmoji("🇹🇯"), am: drawEmoji("🇦🇲"), az: drawEmoji("🇦🇿"), ru: drawEmoji("🇷🇺") };
 
   // the Ronaldo stadium on the plaza of his fans' island: red-green stands, a pitch and a «7» board (≈36×25, plots 2–19 stay empty)
   function buildStadium(THREE) {
