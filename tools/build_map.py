@@ -206,7 +206,7 @@ def tally_polls():
 
 
 # poll id → countries that got their own island; "winner" = the poll's top option, only once the poll has closed
-COUNTRY_ISLANDS = {"island": ["kz"], "island2": ["kg"], "goat": ["ronaldo"]}  # 13.11: Ronaldo fans get his stadium island
+COUNTRY_ISLANDS = {"island": ["kz"], "island2": ["kg"], "goat": ["ronaldo"], "cities": ["bishkek"]}  # 30.11: Бишкек won the city race  # 13.11: Ronaldo fans get his stadium island
 
 
 def island_country():
