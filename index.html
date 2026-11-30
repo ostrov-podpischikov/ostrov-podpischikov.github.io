@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
-  <script src="island.js?v=21"></script>
+  <script src="island.js?v=22"></script>
   <style>
     :root {
       --panel: rgba(13, 24, 38, 0.92);
@@ -356,6 +356,8 @@
       tj: { emoji: "🇹🇯", name: "Таджикистан", of: "Таджикистана", dir: [0.3, 0.95], note: "Второй остров страны" },
       // 13.11: «Роналду или Месси» — fans of the winner live around his stadium; skip = plots under the stadium
       ronaldo: { emoji: "⚽", name: "Роналду", of: "Роналду", dir: [-0.9, 0.45], note: "Остров фанатов со стадионом", skip: 18 },
+      // 30.11: «Гонка городов» — Бишкек забрал свой остров
+      bishkek: { emoji: "🏙", name: "Бишкек", of: "Бишкека", dir: [0.9, -0.44], note: "Первый остров города" },
     };
     const isleName = (key) => (COUNTRIES[key] ? `${COUNTRIES[key].emoji} Остров ${COUNTRIES[key].of}` : null);
     let island, residents = [], emptyPlots = 0, isles = [];
