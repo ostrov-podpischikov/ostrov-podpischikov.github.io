@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
-  <script src="island.js?v=22"></script>
+  <script src="island.js?v=23"></script>
   <style>
     :root {
       --panel: rgba(13, 24, 38, 0.92);
@@ -273,6 +273,14 @@
     // the island stands still: redraw the shadow map only when its box moves or the island is rebuilt, not every
     // frame — the shadow pass drew all the geometry a second time
     renderer.shadowMap.autoUpdate = false;
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      const d = document.createElement("div");
+      d.style.cssText = "position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0d1826;color:#fff;font:800 20px Montserrat,sans-serif;text-align:center;padding:24px";
+      d.innerHTML = "<div>Телефону не хватило памяти на весь остров 🏝</div><button style=\"font:900 20px Montserrat,sans-serif;padding:14px 28px;border:0;border-radius:16px;background:#f4d35e;color:#1d1a0c\">Обновить страницу</button>";
+      d.querySelector("button").onclick = () => location.reload();
+      document.body.appendChild(d);
+    });
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#8fd6f6");
     // near plane at 1 (not 0.1): far better depth precision, so flat ground pieces stop flickering through each other
@@ -281,7 +289,10 @@
     const sun = new THREE.DirectionalLight("#fff1d6", 0.72);
     sun.castShadow = true;
     const maxTex = renderer.capabilities.maxTextureSize;
-    sun.shadow.mapSize.set(maxTex >= 8192 ? 4096 : 2048, maxTex >= 8192 ? 4096 : 2048);
+    // phones: 2048² shadow map (a 4096² one is 64 MB of GPU memory on top of the island)
+    const coarse = window.matchMedia && matchMedia("(pointer: coarse)").matches;
+    const shadowN = maxTex >= 8192 && !coarse ? 4096 : 2048;
+    sun.shadow.mapSize.set(shadowN, shadowN);
     sun.shadow.bias = -0.0015;
     sun.shadow.normalBias = 0.04; // no shadow stripes crawling over the ground while the camera moves
     scene.add(sun, sun.target);
@@ -374,12 +385,14 @@
       // empty plots for followers without a comment, only on today's full island
       // the full list builds its houses a few at a time (see buildStep in loop), so the page never freezes
       const progressive = list === residents && list.length > 1500;
-      island = OstrovIsland.build(THREE, local(home), { emptyPlots: list === residents ? emptyPlots : 0, progressive });
+      // 30.11: «lite» by the total across all islands — Bishkek (1 509) and KG (1 667) were built at full detail
+      const lite = list.length > 2000;
+      island = OstrovIsland.build(THREE, local(home), { emptyPlots: list === residents ? emptyPlots : 0, progressive, lite });
       scene.add(island.group);
       Object.entries(COUNTRIES).forEach(([key, info]) => {
         const rows = list.filter((r) => r.c === key);
         if (!rows.length) return;
-        const isle = OstrovIsland.build(THREE, local(rows, info.skip), { country: key, progressive });
+        const isle = OstrovIsland.build(THREE, local(rows, info.skip), { country: key, progressive, lite });
         const d = island.radius + isle.radius + 22, at = new THREE.Vector3(d * info.dir[0], 0, d * info.dir[1]);
         isle.group.position.copy(at);
         isle.at = at;
@@ -889,15 +902,27 @@
     let ppBlob = null, ppName = "";
     function openPassport(h, distr, day) {
       const W = 1080, H = 1920;
-      const r2 = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-      r2.setSize(920, 780, false);
-      r2.shadowMap.enabled = true;
+      // 30.11: the photo comes from the page's own renderer (a second WebGLRenderer re-uploaded the whole island)
+      const PW = 920 * 2, PH = 780 * 2;
+      const rt = new THREE.WebGLRenderTarget(PW, PH);
       const cam = new THREE.PerspectiveCamera(38, 920 / 780, 0.1, 3000);
       cam.position.copy(front(h, 12, 8, 3.5));
       cam.lookAt(h.pos.clone().add(new THREE.Vector3(0, 2.6, 0)));
       marker.visible = true;
       marker.position.set(h.top.x, h.top.y + 2.2, h.top.z);
-      r2.render(scene, cam);
+      renderer.setRenderTarget(rt);
+      renderer.shadowMap.needsUpdate = true;
+      renderer.render(scene, cam);
+      const px = new Uint8Array(PW * PH * 4);
+      renderer.readRenderTargetPixels(rt, 0, 0, PW, PH, px);
+      renderer.setRenderTarget(null);
+      renderer.shadowMap.needsUpdate = true;
+      rt.dispose();
+      const shot = document.createElement("canvas");
+      shot.width = PW; shot.height = PH;
+      const sg = shot.getContext("2d"), img = sg.createImageData(PW, PH);
+      for (let y = 0; y < PH; y++) img.data.set(px.subarray((PH - 1 - y) * PW * 4, (PH - y) * PW * 4), y * PW * 4);   // GL rows go bottom-up
+      sg.putImageData(img, 0, 0);
 
       const c = document.createElement("canvas");
       c.width = W; c.height = H;
@@ -909,8 +934,7 @@
       g.textAlign = "center";
       g.fillStyle = "#f4d35e"; g.font = "900 40px Montserrat"; g.fillText("🏝 ОСТРОВ ПОДПИСЧИКОВ", W / 2, 150);
       g.fillStyle = "#ffffff"; g.font = "900 76px Montserrat"; g.fillText("ПАСПОРТ ЖИТЕЛЯ", W / 2, 245);
-      roundClip(g, 80, 300, 920, 780, 40, () => g.drawImage(r2.domElement, 80, 300, 920, 780));
-      r2.dispose();
+      roundClip(g, 80, 300, 920, 780, 40, () => g.drawImage(shot, 80, 300, 920, 780));
       let size = 86;
       g.font = `900 ${size}px Montserrat`;
       while (g.measureText("@" + h.nick).width > 900 && size > 40) { size -= 4; g.font = `900 ${size}px Montserrat`; }
