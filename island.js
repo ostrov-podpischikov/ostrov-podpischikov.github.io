@@ -102,6 +102,7 @@
   let FLAT_MAT = null;
   const flatMaterial = (T) => FLAT_MAT || (FLAT_MAT = new T.MeshLambertMaterial({ vertexColors: true }));
 
+  function freeArray() { this.array = null; }
   function Builder(THREE) { this.T = THREE; this.xf = null; }
   // boxes added after around(x, y, z, s, turn) are scaled by s and turned by turn about that point; around() with no args resets
   Builder.prototype.around = function (x, y, z, s, turn) {
@@ -125,7 +126,8 @@
   const _m = [], _c = [];
   Builder.prototype.box = function (x, y, z, w, h, d, top, side, rotZ, rotY, rotX) {
     const T = this.T;
-    if (!this.P) { this.P = new Grow(Float32Array, 1 << 14); this.N = new Grow(Float32Array, 1 << 14); this.C = new Grow(Float32Array, 1 << 14); this.U = new Grow(Float32Array, 1 << 13); this.I = new Grow(Uint32Array, 1 << 14); }
+    // 30.11: compact vertices (normal Int8, colour Uint8, no uv): 18 bytes instead of 44, the 26K-house island no longer runs a phone out of memory
+    if (!this.P) { this.P = new Grow(Float32Array, 1 << 14); this.N = new Grow(Int8Array, 1 << 14); this.C = new Grow(Uint8Array, 1 << 14); this.I = new Grow(Uint32Array, 1 << 14); }
     const m = (_m[0] || (_m[0] = new T.Matrix4())).makeRotationFromEuler((_m[1] || (_m[1] = new T.Euler())).set(rotX || 0, rotY || 0, rotZ || 0));
     m.setPosition(x, y, z);
     if (this.xf) m.premultiply(this.xf);
@@ -133,29 +135,27 @@
     const ct = (_c[0] || (_c[0] = new T.Color())).set(top), cs = (_c[1] || (_c[1] = new T.Color())).set(side || top);
     const cbr = cs.r * 0.82, cbg = cs.g * 0.82, cbb = cs.b * 0.82;
     const hw = w / 2, hh = h / 2, hd = d / 2, flat = !rotX && !rotZ;
-    const P = this.P, N = this.N, Cc = this.C, U = this.U, I = this.I;
+    const P = this.P, N = this.N, Cc = this.C, I = this.I;
     for (let f = 0; f < 6; f++) {
       // the underside of an upright box rests on something and is never seen
       if (f === 3 && flat) continue;
       const [nn, uu, vv] = FACES[f];
       let nx = e[0] * nn[0] + e[4] * nn[1] + e[8] * nn[2], ny = e[1] * nn[0] + e[5] * nn[1] + e[9] * nn[2], nz = e[2] * nn[0] + e[6] * nn[1] + e[10] * nn[2];
       const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+      const qx = Math.round(nx * 127), qy = Math.round(ny * 127), qz = Math.round(nz * 127);
       const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
       let r, g, bl;
       if (ny > 0.5) { r = ct.r; g = ct.g; bl = ct.b; } else if (ax > 0.5) { r = cbr; g = cbg; bl = cbb; } else { r = cs.r; g = cs.g; bl = cs.b; }
+      const cr = Math.round(r * 255), cg = Math.round(g * 255), cb = Math.round(bl * 255);
       const base = P.n / 3;
-      P.room(12); N.room(12); Cc.room(12); U.room(8); I.room(6);
+      P.room(12); N.room(12); Cc.room(12); I.room(6);
       for (let q = 0; q < 4; q++) {
         const su = q === 1 || q === 2 ? 1 : -1, sv = q >= 2 ? 1 : -1;
         const lx = (nn[0] + su * uu[0] + sv * vv[0]) * hw, ly = (nn[1] + su * uu[1] + sv * vv[1]) * hh, lz = (nn[2] + su * uu[2] + sv * vv[2]) * hd;
         const px = e[0] * lx + e[4] * ly + e[8] * lz + e[12], py = e[1] * lx + e[5] * ly + e[9] * lz + e[13], pz = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
         P.a[P.n++] = px; P.a[P.n++] = py; P.a[P.n++] = pz;
-        N.a[N.n++] = nx; N.a[N.n++] = ny; N.a[N.n++] = nz;
-        Cc.a[Cc.n++] = r; Cc.a[Cc.n++] = g; Cc.a[Cc.n++] = bl;
-        // world-space UVs, so the pixel texture has the same pixel size on every face of every box
-        if (ay >= ax && ay >= az) { U.a[U.n++] = px / PIXEL_TILE; U.a[U.n++] = pz / PIXEL_TILE; }
-        else if (ax >= az) { U.a[U.n++] = pz / PIXEL_TILE; U.a[U.n++] = py / PIXEL_TILE; }
-        else { U.a[U.n++] = px / PIXEL_TILE; U.a[U.n++] = py / PIXEL_TILE; }
+        N.a[N.n++] = qx; N.a[N.n++] = qy; N.a[N.n++] = qz;
+        Cc.a[Cc.n++] = cr; Cc.a[Cc.n++] = cg; Cc.a[Cc.n++] = cb;
       }
       I.a[I.n++] = base; I.a[I.n++] = base + 1; I.a[I.n++] = base + 2; I.a[I.n++] = base; I.a[I.n++] = base + 2; I.a[I.n++] = base + 3;
     }
@@ -166,13 +166,14 @@
     if (this.P) {
       const verts = this.P.n / 3;
       g.setAttribute("position", new T.BufferAttribute(this.P.view(), 3));
-      g.setAttribute("normal", new T.BufferAttribute(this.N.view(), 3));
-      g.setAttribute("color", new T.BufferAttribute(this.C.view(), 3));
-      g.setAttribute("uv", new T.BufferAttribute(this.U.view(), 2));
+      g.setAttribute("normal", new T.BufferAttribute(this.N.view(), 3, true));
+      g.setAttribute("color", new T.BufferAttribute(this.C.view(), 3, true));
       g.setIndex(new T.BufferAttribute(verts > 65535 ? this.I.view() : Uint16Array.from(this.I.view()), 1));
-      this.P = this.N = this.C = this.U = this.I = null;
+      this.P = this.N = this.C = this.I = null;
+      // the GPU keeps its own copy: drop the JS arrays once uploaded (nothing reads these static chunks back)
+      [g.attributes.position, g.attributes.normal, g.attributes.color, g.index].forEach((a) => a.onUpload(freeArray));
     }
-    g.computeBoundingSphere();
+    if (g.attributes.position) g.computeBoundingSphere();
     const mesh = new T.Mesh(g, flatMaterial(T));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -761,7 +762,7 @@
     occupied.add("0,0");
 
     // a crowded island: fewer random yard items and torches, coarser terrain columns (each column is a box)
-    const lite = rows.length > 2000;
+    const lite = opts.lite != null ? opts.lite : rows.length > 2000;
     const TS = Math.max(TERRAIN, R * Math.sqrt(Math.PI / 25000));
 
     // terrain columns
